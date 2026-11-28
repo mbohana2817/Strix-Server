@@ -19,6 +19,51 @@ const players = new Map();
 const rooms = new Map();
 const sessions = new Map();
 
+const ADMIN_TOKEN =
+  process.env.STRIX_ADMIN_TOKEN || "Han-Admin-Admin123";
+
+let notificationState = {
+  enabled: false,
+  type: "info",
+  title: "",
+  message: "",
+  expiresAt: null,
+  updatedAt: 0
+};
+
+let maintenanceState = {
+  enabled: false,
+  title: "Strix Music Maintenance",
+  message: "",
+  startsAt: null,
+  endsAt: null,
+  updatedAt: 0
+};
+
+let updateState = {
+  version: process.env.STRIX_APP_VERSION || "1.0.0",
+  versionCode: Number(process.env.STRIX_APP_VERSION_CODE || 1),
+  url: process.env.STRIX_UPDATE_URL || null,
+  notes: process.env.STRIX_UPDATE_NOTES || "",
+  force: process.env.STRIX_FORCE_UPDATE === "true"
+};
+
+function requireAdmin(req, res, next) {
+  const token =
+    req.get("x-strix-admin-token") ||
+    String(req.body?.adminToken || "");
+
+  if (token !== ADMIN_TOKEN) {
+    return res.status(401).json({
+      ok: false,
+      error: "Unauthorized"
+    });
+  }
+
+  next();
+}
+
+
 const MESSAGE = {
   CREATE_ROOM:"create_room",
   JOIN_ROOM:"join_room",
@@ -917,30 +962,192 @@ app.get(
   "/api/update/latest",
   (_, res) => {
     res.json({
-      version:
-        process.env.STRIX_APP_VERSION ||
-        "1.0.0",
-
-      versionCode:
-        Number(
-          process.env.STRIX_APP_VERSION_CODE ||
-          1
-        ),
-
-      url:
-        process.env.STRIX_UPDATE_URL ||
-        null,
-
-      notes:
-        process.env.STRIX_UPDATE_NOTES ||
-        "",
-
-      force:
-        process.env.STRIX_FORCE_UPDATE ===
-        "true"
+      ...updateState
     });
   }
 );
+
+
+app.get("/api/notification", (_, res) => {
+  const n = notificationState;
+
+  if (
+    n.expiresAt &&
+    Number(n.expiresAt) <= now()
+  ) {
+    n.enabled = false;
+  }
+
+  res.json({
+    ok: true,
+    notification: n
+  });
+});
+
+app.post(
+  "/api/admin/notification",
+  requireAdmin,
+  (req, res) => {
+    const body = req.body || {};
+
+    notificationState = {
+      enabled:
+        body.enabled !== false,
+
+      type:
+        String(body.type || "info"),
+
+      title:
+        String(body.title || "")
+          .slice(0, 120),
+
+      message:
+        String(body.message || "")
+          .slice(0, 1000),
+
+      expiresAt:
+        body.expiresAt
+          ? Number(body.expiresAt)
+          : null,
+
+      updatedAt:
+        now()
+    };
+
+    console.log(
+      `[Admin] Notification updated: ${notificationState.title}`
+    );
+
+    res.json({
+      ok: true,
+      notification:
+        notificationState
+    });
+  }
+);
+
+app.get("/api/maintenance", (_, res) => {
+  res.json({
+    ok: true,
+    maintenance:
+      maintenanceState
+  });
+});
+
+app.post(
+  "/api/admin/maintenance",
+  requireAdmin,
+  (req, res) => {
+    const body = req.body || {};
+
+    maintenanceState = {
+      enabled:
+        body.enabled === true,
+
+      title:
+        String(
+          body.title ||
+          "Strix Music Maintenance"
+        ).slice(0, 120),
+
+      message:
+        String(
+          body.message || ""
+        ).slice(0, 1000),
+
+      startsAt:
+        body.startsAt
+          ? Number(body.startsAt)
+          : null,
+
+      endsAt:
+        body.endsAt
+          ? Number(body.endsAt)
+          : null,
+
+      updatedAt:
+        now()
+    };
+
+    console.log(
+      `[Admin] Maintenance ${maintenanceState.enabled ? "ON" : "OFF"}`
+    );
+
+    res.json({
+      ok: true,
+      maintenance:
+        maintenanceState
+    });
+  }
+);
+
+app.post(
+  "/api/admin/update",
+  requireAdmin,
+  (req, res) => {
+    const body = req.body || {};
+
+    updateState = {
+      version:
+        String(
+          body.version ||
+          updateState.version
+        ).slice(0, 32),
+
+      versionCode:
+        Number(
+          body.versionCode ||
+          updateState.versionCode
+        ),
+
+      url:
+        body.url
+          ? String(body.url).slice(0, 1000)
+          : null,
+
+      notes:
+        String(
+          body.notes || ""
+        ).slice(0, 3000),
+
+      force:
+        body.force === true
+    };
+
+    console.log(
+      `[Admin] Update published: v${updateState.version}`
+    );
+
+    res.json({
+      ok: true,
+      update:
+        updateState
+    });
+  }
+);
+
+app.get(
+  "/api/admin/status",
+  requireAdmin,
+  (_, res) => {
+    res.json({
+      ok: true,
+      server: {
+        version: VERSION,
+        players: players.size,
+        rooms: rooms.size,
+        time: now()
+      },
+      notification:
+        notificationState,
+      maintenance:
+        maintenanceState,
+      update:
+        updateState
+    });
+  }
+);
+
 
 app.post(
   "/api/player/heartbeat",
